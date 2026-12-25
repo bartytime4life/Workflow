@@ -9,14 +9,14 @@ import { buildServer } from '../server.mjs';
 import { configuration } from '../lib/config.mjs';
 
 const password = 'synthetic manager password', next = 'synthetic replacement password';
-async function open(t, home, demo = false) {
+async function open({ home, stops }, demo = false) {
   const server = buildServer(configuration({ WORKFLOW_HOME: home }, demo));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port;
   let stopped;
   const stop = () => stopped ??= new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
-  t.after(stop);
+  stops.push(stop);
   const client = () => {
     let cookie = '';
     return async (path, input, status = 200) => {
@@ -31,13 +31,17 @@ async function open(t, home, demo = false) {
   return { client, stop };
 }
 function folder(t) {
-  const home = mkdtempSync(join(tmpdir(), 'recovery-'));
-  t.after(() => rmSync(home, { recursive:true, force:true, maxRetries:5 }));
-  return home;
+  const home = mkdtempSync(join(tmpdir(), 'recovery-')), stops = [];
+  // Windows won't delete a database that is still open, so stop the servers first.
+  t.after(async () => {
+    await Promise.all(stops.map(stop => stop()));
+    rmSync(home, { recursive:true, force:true, maxRetries:5 });
+  });
+  return { home, stops };
 }
 
 test('a recovery code lets the only manager back in, once, and nobody without it', async t => {
-  const home = folder(t), site = await open(t, home);
+  const site = await open(folder(t));
   const [lead, desk, helper, stranger] = Array.from({ length:4 }, site.client);
   await lead('setup', { login:'Lead', password });
   await lead('team', { login:'helper', password, role:'member' });
@@ -68,7 +72,7 @@ test('a recovery code lets the only manager back in, once, and nobody without it
 });
 
 test('a code survives a restart as a fingerprint, and disabling the manager cancels it', async t => {
-  const home = folder(t), first = await open(t, home), lead = first.client();
+  const place = folder(t), first = await open(place), lead = first.client();
   await lead('setup', { login:'lead', password });
   await lead('team', { login:'second', password, role:'manager' });
   const { code } = await lead('recovery', { current:password });
@@ -78,20 +82,20 @@ test('a code survives a restart as a fingerprint, and disabling the manager canc
   await lead('team', { action:'toggle', login:'second', active:false });
   await lead('team', { action:'toggle', login:'second', active:true });
   await first.stop();
-  const db = new DatabaseSync(join(home, 'workflow.sqlite'));
+  const db = new DatabaseSync(join(place.home, 'workflow.sqlite'));
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'").all().map(x => x.name);
   const kept = JSON.stringify(db.prepare('SELECT * FROM settings').all());
   db.close();
   assert.ok(!kept.includes(code) && !kept.includes(code.replaceAll('-', '')));
   // Earlier releases refuse a database with a table they don't know, so a rollback has to find only these.
   assert.deepEqual(tables.sort(), ['events','settings','tasks','users']);
-  const later = await open(t, home), client = later.client();
+  const later = await open(place), client = later.client();
   await client('recover', { login:'second', code:other, password:next }, 401);
   await client('recover', { login:'lead', code, password:next });
 });
 
 test('the sample has no recovery', async t => {
-  const site = await open(t, folder(t), true), call = site.client();
+  const site = await open(folder(t), true), call = site.client();
   await call('recovery', { current:password }, 404);
   await call('recover', { login:'alex', code:'0', password }, 404);
 });
