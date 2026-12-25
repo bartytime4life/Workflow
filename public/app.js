@@ -383,7 +383,7 @@ function connections() {
   const about = {
     sales:`${data.feeds.sales?.references ?? 0} distinct order references in Demand Desk. ${data.feeds.sales?.records != null ? data.feeds.sales.records + ' rows in the optional export. Check its site and date in Sales.' : 'Pending bookings can also be checked with an optional Sales CSV.'}`,
     desk:'Sales, returns and the parts each sale needs.', purchasing:'Purchase requests, orders, receipts and vendors.',
-    shipping:'Arrivals at the dock and shipments that left.', ledger:'Vendor bills for shared orders. Customer invoices and credits stay private to Ledger, so people confirm those here.',
+    shipping:'Arrivals at the dock and shipments that left.', ledger:'Vendor bills for shared orders. Customer invoices and credits stay private to Ledger. It can say whether a shipment still needs an invoice. Otherwise people confirm that here.',
     operations:data.feeds.operations?.computed ? 'Workflow ran the included Operations checks on the latest shared files. No summary was written.' : 'Problems from the latest saved Operations check. Run Operations with --watch to save one each night.'
   };
   const label = { linked:'Linked via Desk', exported:'Export loaded', missing:'No files', verified:'Files verified', invalid:'Check files', sample:'Sample' };
